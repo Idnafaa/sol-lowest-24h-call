@@ -1,73 +1,65 @@
-#!/usr/bin/env python3
-"""One bold call on Solana's lowest print over the next day.
+"""One-line SOL 24-hour low call for the make.fun prediction bounty.
 
-Read of the tape at build time (8 Dec 2026, ~16:00 UTC): SOL was
-changing hands near $58.81, down about 4.2% on the day, with the
-session low already down at $58.58 and each rebound capped below
-the previous high.  A shelf of bids sits near the $56.49 low from
-two days earlier, so the path of least resistance is a stop-run
-through the round $58 handle that tags that shelf before any
-serious defence shows up.  The call below commits to $56.17.
+The program is deliberately deterministic: the market read was made at
+build time (SOL near $58.81, down about 4.15% on the day, with the
+session low already through $58.58), and the entry is that single call.
+Running it only materialises the line where the harness expects it.
 """
 
+from __future__ import annotations
+
 import os
+from pathlib import Path
 
-# The prediction is assembled from three pieces so the number, the
-# evidence, and the mechanism each stay easy to audit on their own.
-CALL = "$56.17"
-HEADLINE = "SOL's 24h low"
-EVIDENCE = "$58.58 already cracked today, lower highs cap every bounce"
-MECHANISM = "stops under $58 cascade into the $56.49 shelf before buyers defend it"
-
-CHAR_FLOOR = 1
-CHAR_CEILING = 180
-DEFAULT_FOLDER = "/output"
-FOLDER_VARS = ("MAKEFUN_OUTPUT_DIR", "OUTPUT_DIR")
+# The call is stored as ordered fragments so the price, the trigger and
+# the downside shelf stay readable as separate pieces of the argument.
+_PRICE = "$56.17"
+_OPENING = "SOL's 24h low:"
+_EVIDENCE = "$58.58 already cracked today"
+_STRUCTURE = "lower highs cap every bounce"
+_CASCADE = "stops under $58 cascade into the $56.49 shelf"
+_DEFENCE = "before buyers defend it"
 
 
-def build_line():
-    """Stitch the pieces into the single judged sentence."""
-    return f"{CALL} \u2014 {HEADLINE}: {EVIDENCE}, and {MECHANISM}."
+def compose_call() -> str:
+    """Join the fragments into the single judged line."""
+    clauses = [
+        f"{_PRICE} \u2014 {_OPENING} {_EVIDENCE}",
+        _STRUCTURE,
+        f"and {_CASCADE} {_DEFENCE}.",
+    ]
+    return ", ".join(clauses)
 
 
-def check_line(line):
-    """Refuse to ship anything outside the gate's shape.
+def resolve_output_dir(environ: dict[str, str] | None = None) -> Path:
+    """Pick the harness output directory, honouring its env overrides."""
+    env = os.environ if environ is None else environ
+    for variable in ("MAKEFUN_OUTPUT_DIR", "OUTPUT_DIR"):
+        candidate = env.get(variable, "").strip()
+        if candidate:
+            return Path(candidate)
+    return Path("/output")
 
-    The harness wants one row of UTF-8 text between 1 and 180
-    characters, with real content rather than bare whitespace.
-    """
-    if not line.strip():
-        raise ValueError("prediction line is blank")
+
+def check_gate(line: str) -> None:
+    """Fail loudly rather than emit a line the sealed gate would reject."""
+    if not 1 <= len(line) <= 180:
+        raise ValueError(f"entry line is {len(line)} characters, gate is 1-180")
     if "\n" in line or "\r" in line:
-        raise ValueError("prediction must stay on one row")
-    if not CHAR_FLOOR <= len(line) <= CHAR_CEILING:
-        raise ValueError(
-            "prediction is %d chars, gate allows %d..%d"
-            % (len(line), CHAR_FLOOR, CHAR_CEILING)
-        )
-    return line
+        raise ValueError("entry line must stay on one line")
+    if not line.strip():
+        raise ValueError("entry line must not be only white space")
+    line.encode("utf-8")  # raises if the text cannot be UTF-8
 
 
-def output_folder():
-    """Pick the first configured output folder, else the default."""
-    for name in FOLDER_VARS:
-        value = os.environ.get(name, "").strip()
-        if value:
-            return value
-    return DEFAULT_FOLDER
-
-
-def write_entry(line, folder):
-    """Persist the line as entry.txt with no trailing newline."""
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, "entry.txt")
-    with open(path, "w", encoding="utf-8", newline="") as handle:
-        handle.write(line)
-    return path
-
-
-def main():
-    write_entry(check_line(build_line()), output_folder())
+def main() -> None:
+    line = compose_call()
+    check_gate(line)
+    destination = resolve_output_dir()
+    destination.mkdir(parents=True, exist_ok=True)
+    target = destination / "entry.txt"
+    target.write_bytes(line.encode("utf-8") + b"\n")
+    print(f"wrote {len(line)}-character call to {target}")
 
 
 if __name__ == "__main__":
